@@ -65,7 +65,9 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       const response = await fetch(target, init);
       if (!last && retryableStatuses.has(response.status)) {
         console.warn(`[bff] ${request.method} /api/v1/${route} -> ${response.status}, retrying`);
-        await response.body?.cancel();
+        // Drain (not cancel) the small gateway error page: Next's patched fetch
+        // tees the body and cancel() on one branch never resolves.
+        await response.arrayBuffer().catch(() => undefined);
         await sleep(retryDelayMs);
         continue;
       }
