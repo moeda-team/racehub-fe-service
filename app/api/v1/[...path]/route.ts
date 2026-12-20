@@ -1,7 +1,21 @@
 import { NextRequest } from "next/server";
 
+// Run the BFF next to the backend VPS (Indonesia). Without this Vercel runs the
+// function in iad1 (US East) and every call crosses the Pacific twice.
+export const preferredRegion = "sin1";
+
 const backendBase = (process.env.BACKEND_API_URL ?? "http://localhost:3001").replace(/\/$/, "");
 const csrfExempt = new Set(["organizers/login", "organizers/register", "admin/login", "payments/notification"]);
+
+// Only methods without a body and without side effects are retried: a retried
+// POST could create a second registration/payment.
+const retryableMethods = new Set(["GET", "HEAD"]);
+// Gateway errors produced by the reverse proxy in front of the API container
+// when it momentarily cannot reach it.
+const retryableStatuses = new Set([502, 503, 504]);
+const retryDelayMs = 300;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
@@ -35,15 +49,35 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   headers.set("x-racehub-bff", "1");
   const target = new URL(`/api/v1/${route}`, backendBase);
   target.search = request.nextUrl.search;
-  const response = await fetch(target, {
+  const init = {
     method: request.method,
     headers,
     body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body,
     // Required when forwarding a ReadableStream request body in Node.
     duplex: "half",
     cache: "no-store",
-  } as RequestInit);
-  return new Response(response.body, { status: response.status, headers: response.headers });
+  } as RequestInit;
+
+  const maxAttempts = retryableMethods.has(request.method) ? 2 : 1;
+  for (let attempt = 1; ; attempt++) {
+    const last = attempt >= maxAttempts;
+    try {
+      const response = await fetch(target, init);
+      if (!last && retryableStatuses.has(response.status)) {
+        console.warn(`[bff] ${request.method} /api/v1/${route} -> ${response.status}, retrying`);
+        await response.body?.cancel();
+        await sleep(retryDelayMs);
+        continue;
+      }
+      return new Response(response.body, { status: response.status, headers: response.headers });
+    } catch (error) {
+      console.error(`[bff] ${request.method} /api/v1/${route} attempt ${attempt} failed`, error);
+      if (last) {
+        return Response.json({ error: "backend unavailable" }, { status: 502 });
+      }
+      await sleep(retryDelayMs);
+    }
+  }
 }
 
 export const GET = proxy;
