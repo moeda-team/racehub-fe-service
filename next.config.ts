@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
   turbopack: { root: __dirname },
+  // exceljs -> unzipper memuat @aws-sdk/client-s3 secara opsional; bila di-bundle
+  // untuk SSR, Turbopack gagal me-resolve modul itu. Biarkan Node yang memuatnya.
+  serverExternalPackages: ["exceljs"],
   experimental: {
     agentUpgrade: "security",
   },
