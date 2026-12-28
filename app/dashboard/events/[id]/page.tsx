@@ -32,7 +32,6 @@ import { confirm } from "@/components/ui/ConfirmDialog";
 import { compressEventImage, EVENT_IMAGE_MAX_BYTES, EVENT_IMAGE_TYPES, formatImageSize } from "@/lib/image-upload";
 import DataTable, { Column } from "@/components/ui/DataTable";
 import { CircleCheck, Image as ImageIcon, TriangleAlert } from "lucide-react";
-import ExcelJS from "exceljs";
 import type {
   ApiResponse,
   BibGenerationStrategy,
@@ -1629,6 +1628,15 @@ const emptyCollectiveDraft = (): CollectiveDraft => ({
   addon_option_ids: [],
   extra_data: {},
 });
+// ExcelJS is close to 1 MB of JavaScript and only the Excel template and import
+// need it, so it is fetched on first use instead of with the page.
+async function loadExcelJS() {
+  try {
+    return (await import("exceljs")).default;
+  } catch {
+    throw new Error("Gagal memuat modul Excel. Periksa koneksi lalu coba lagi.");
+  }
+}
 function excelCellText(value: unknown): string {
   if (value instanceof Date && !Number.isNaN(value.getTime()))
     return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
@@ -1711,6 +1719,14 @@ function CollectiveRegistrationCard({
     return options.find((option) => option.id === text || option.label === text)?.id ?? text;
   }
   async function downloadTemplate() {
+    setError(null);
+    let ExcelJS: Awaited<ReturnType<typeof loadExcelJS>>;
+    try {
+      ExcelJS = await loadExcelJS();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Template Excel tidak dapat dibuat.");
+      return;
+    }
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Pendaftaran");
     const initialCategory =
@@ -1853,6 +1869,7 @@ function CollectiveRegistrationCard({
     setRowErrors({});
     try {
       if (file.size > 5 * 1024 * 1024) throw new Error("Ukuran file maksimal 5 MiB.");
+      const ExcelJS = await loadExcelJS();
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(await file.arrayBuffer());
       const sheet = workbook.getWorksheet("Pendaftaran") ?? workbook.worksheets[0];

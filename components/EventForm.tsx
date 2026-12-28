@@ -10,12 +10,37 @@ import {
   useRef,
   useState,
 } from "react";
+import dynamic from "next/dynamic";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
-import RichTextEditor from "@/components/RichTextEditor";
 import { formatNumberInput, normalizeNumberInput, parseNumberInput } from "@/lib/format";
 import { api } from "@/lib/api";
 import type { RegistrationAddonGroup, RegistrationField, UpsertRegistrationFieldRequest } from "@/lib/types.gen";
+
+// Tiptap only runs in the browser and is the heaviest part of this form, so it
+// loads in its own chunk. The placeholder reserves the height of an empty editor
+// so the form barely moves. The description lives in form state, so saving
+// before the editor appears keeps it.
+const RichTextEditor = dynamic(() => import("@/components/RichTextEditor"), {
+  ssr: false,
+  loading: () => (
+    <div className="field" aria-busy="true">
+      <span className="field-label">Deskripsi</span>
+      <div
+        style={{
+          minHeight: 197,
+          padding: "12px 14px",
+          border: "1px solid var(--color-line)",
+          borderRadius: "var(--radius-sm)",
+          backgroundColor: "var(--color-surface)",
+          color: "var(--color-ink-3)",
+        }}
+      >
+        Memuat editor…
+      </div>
+    </div>
+  ),
+});
 
 export interface EventFormValues {
   name: string;
